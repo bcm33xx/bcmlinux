@@ -38,10 +38,6 @@ struct pn_sock {
 	u16		sobject;
 	u16		dobject;
 	u8		resource;
-#ifdef CONFIG_BCM_KF_PHONET
-	u8		resource_type;
-	u8		resource_subtype;
-#endif
 };
 
 static inline struct pn_sock *pn_sk(struct sock *sk)
@@ -52,15 +48,10 @@ static inline struct pn_sock *pn_sk(struct sock *sk)
 extern const struct proto_ops phonet_dgram_ops;
 
 void pn_sock_init(void);
-#ifdef CONFIG_BCM_KF_PHONET
-struct sock *pn_find_sock_by_sa_and_skb(struct net *net,
-						const struct sockaddr_pn *spn,
-						struct sk_buff *skb);
-#endif
 struct sock *pn_find_sock_by_sa(struct net *net, const struct sockaddr_pn *sa);
 void pn_deliver_sock_broadcast(struct net *net, struct sk_buff *skb);
 void phonet_get_local_port_range(int *min, int *max);
-void pn_sock_hash(struct sock *sk);
+int pn_sock_hash(struct sock *sk);
 void pn_sock_unhash(struct sock *sk);
 int pn_sock_get_port(struct sock *sk, unsigned short sport);
 
@@ -117,44 +108,14 @@ struct phonet_protocol {
 	int			sock_type;
 };
 
-int phonet_proto_register(unsigned int protocol, struct phonet_protocol *pp);
-void phonet_proto_unregister(unsigned int protocol, struct phonet_protocol *pp);
+int phonet_proto_register(unsigned int protocol,
+		const struct phonet_protocol *pp);
+void phonet_proto_unregister(unsigned int protocol,
+		const struct phonet_protocol *pp);
 
 int phonet_sysctl_init(void);
 void phonet_sysctl_exit(void);
 int isi_register(void);
 void isi_unregister(void);
-
-#ifdef CONFIG_BCM_KF_PHONET
-#ifdef CONFIG_PHONET_DEBUG
-#define ACTIVATE_PHONET_DEBUG
-#else
-#undef ACTIVATE_PHONET_DEBUG
-#endif
-
-#ifdef ACTIVATE_PHONET_DEBUG
-typedef enum {
-	OFF = 0,
-	ON,
-	DATA,
-} phonet_debug_state ;
-extern phonet_debug_state phonet_dbg_state;
-
-# define PN_PRINTK(...)    if (OFF != phonet_dbg_state) \
-				pr_debug("PHONET: " __VA_ARGS__)
-# define PN_DATA_PRINTK(...)    if (DATA == phonet_dbg_state) \
-				  pr_debug(__VA_ARGS__)
-# define PEP_PRINTK(...)    if (OFF != phonet_dbg_state) \
-				pr_debug("PEP: " __VA_ARGS__)
-# define PEP_DATA_PRINTK(...)    if (DATA == phonet_dbg_state) \
-				  pr_debug(__VA_ARGS__)
-#else
-# define PN_PRINTK(...)
-# define PN_DATA_PRINTK(...)
-# define PEP_PRINTK(...)
-# define PEP_DATA_PRINTK(...)
-
-#endif
-#endif /* CONFIG_BCM_KF_PHONET */
 
 #endif

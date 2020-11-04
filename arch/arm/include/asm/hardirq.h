@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0 */
 #ifndef __ASM_HARDIRQ_H
 #define __ASM_HARDIRQ_H
 
@@ -5,11 +6,8 @@
 #include <linux/threads.h>
 #include <asm/irq.h>
 
-#if !defined(CONFIG_BCM_KF_ANDROID) || !defined(CONFIG_BCM_ANDROID)
-#define NR_IPI	5
-#else
-#define NR_IPI	6
-#endif
+/* number of IPIS _not_ including IPI_CPU_BACKTRACE */
+#define NR_IPI	7
 
 typedef struct {
 	unsigned int __softirq_pending;

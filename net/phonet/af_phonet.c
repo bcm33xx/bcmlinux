@@ -5,8 +5,8 @@
  *
  * Copyright (C) 2008 Nokia Corporation.
  *
- * Contact: Remi Denis-Courmont <remi.denis-courmont@nokia.com>
- * Original author: Sakari Ailus <sakari.ailus@nokia.com>
+ * Authors: Sakari Ailus <sakari.ailus@nokia.com>
+ *          Rémi Denis-Courmont
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of the GNU General Public License
@@ -34,58 +34,12 @@
 #include <net/phonet/phonet.h>
 #include <net/phonet/pn_dev.h>
 
-#ifdef CONFIG_BCM_KF_PHONET
-#ifdef ACTIVATE_PHONET_DEBUG
-
-phonet_debug_state phonet_dbg_state = OFF;
-
-static ssize_t phonet_show(struct kobject *kobj, struct kobj_attribute *attr,
-			   char *buf)
-{
-
-	switch (phonet_dbg_state) {
-	case ON:
-		return sprintf(buf, "on\n");
-	case OFF:
-		return sprintf(buf, "off\n");
-	case DATA:
-		return sprintf(buf, "data\n");
-	default:
-		return -ENODEV;
-	}
-
-	return -ENODEV;
-}
-
-static ssize_t phonet_store(struct kobject *kobj, struct kobj_attribute *attr,
-			    const char *buf, size_t n)
-{
-
-	if (sysfs_streq(buf, "on")) {
-		phonet_dbg_state = ON;
-		pr_alert(
-		       "Phonet traces activated\nBe Careful do not trace Dmesg in MTD\n");
-	} else if (sysfs_streq(buf, "off")) {
-		phonet_dbg_state = OFF;
-	} else if (sysfs_streq(buf, "data")) {
-		phonet_dbg_state = DATA;
-	} else {
-		pr_alert("please use  on/off/data\n");
-	}
-	return -EINVAL;
-}
-
-static struct kobj_attribute phonet_attr =
-__ATTR(phonet_dbg, 0644, phonet_show, phonet_store);
-#endif
-#endif /* CONFIG_BCM_KF_PHONET */
-
 /* Transport protocol registration */
-static struct phonet_protocol *proto_tab[PHONET_NPROTO] __read_mostly;
+static const struct phonet_protocol *proto_tab[PHONET_NPROTO] __read_mostly;
 
-static struct phonet_protocol *phonet_proto_get(unsigned int protocol)
+static const struct phonet_protocol *phonet_proto_get(unsigned int protocol)
 {
-	struct phonet_protocol *pp;
+	const struct phonet_protocol *pp;
 
 	if (protocol >= PHONET_NPROTO)
 		return NULL;
@@ -99,7 +53,7 @@ static struct phonet_protocol *phonet_proto_get(unsigned int protocol)
 	return pp;
 }
 
-static inline void phonet_proto_put(struct phonet_protocol *pp)
+static inline void phonet_proto_put(const struct phonet_protocol *pp)
 {
 	module_put(pp->prot->owner);
 }
@@ -111,16 +65,11 @@ static int pn_socket_create(struct net *net, struct socket *sock, int protocol,
 {
 	struct sock *sk;
 	struct pn_sock *pn;
-	struct phonet_protocol *pnp;
+	const struct phonet_protocol *pnp;
 	int err;
 
-#ifdef CONFIG_BCM_KF_PHONET
-	/* skip the capable check in order to allow user
-	 * applications creating phonet socket */
-#else
 	if (!capable(CAP_SYS_ADMIN))
 		return -EPERM;
-#endif
 
 	if (protocol == 0) {
 		/* Default protocol selection */
@@ -148,7 +97,7 @@ static int pn_socket_create(struct net *net, struct socket *sock, int protocol,
 		goto out;
 	}
 
-	sk = sk_alloc(net, PF_PHONET, GFP_KERNEL, pnp->prot);
+	sk = sk_alloc(net, PF_PHONET, GFP_KERNEL, pnp->prot, kern);
 	if (sk == NULL) {
 		err = -ENOMEM;
 		goto out;
@@ -163,10 +112,6 @@ static int pn_socket_create(struct net *net, struct socket *sock, int protocol,
 	pn->sobject = 0;
 	pn->dobject = 0;
 	pn->resource = 0;
-#ifdef CONFIG_BCM_KF_PHONET
-	pn->resource_type = 0;
-	pn->resource_subtype = 0;
-#endif
 	sk->sk_prot->init(sk);
 	err = 0;
 
@@ -184,7 +129,7 @@ static const struct net_proto_family phonet_proto_family = {
 /* Phonet device header operations */
 static int pn_header_create(struct sk_buff *skb, struct net_device *dev,
 				unsigned short type, const void *daddr,
-				const void *saddr, unsigned len)
+				const void *saddr, unsigned int len)
 {
 	u8 *media = skb_push(skb, 1);
 
@@ -204,7 +149,7 @@ static int pn_header_parse(const struct sk_buff *skb, unsigned char *haddr)
 	return 1;
 }
 
-struct header_ops phonet_header_ops = {
+const struct header_ops phonet_header_ops = {
 	.create = pn_header_create,
 	.parse = pn_header_parse,
 };
@@ -218,9 +163,6 @@ static int pn_send(struct sk_buff *skb, struct net_device *dev,
 {
 	struct phonethdr *ph;
 	int err;
-#ifdef CONFIG_BCM_KF_PHONET
-	int i;
-#endif
 
 	if (skb->len + 2 > 0xffff /* Phonet length field limit */ ||
 	    skb->len + sizeof(struct phonethdr) > dev->mtu) {
@@ -249,18 +191,6 @@ static int pn_send(struct sk_buff *skb, struct net_device *dev,
 	skb->protocol = htons(ETH_P_PHONET);
 	skb->priority = 0;
 	skb->dev = dev;
-
-#ifdef CONFIG_BCM_KF_PHONET
-	PN_PRINTK("pn_send  rdev %x sdev %x res %x robj %x sobj %x netdev=%s\n",
-		  ph->pn_rdev, ph->pn_sdev, ph->pn_res, ph->pn_robj,
-		  ph->pn_sobj, dev->name);
-	PN_DATA_PRINTK("PHONET : skb  data = %d\nPHONET :", skb->len);
-	for (i = 1; i <= skb->len; i++) {
-		PN_DATA_PRINTK(" %02x", skb->data[i - 1]);
-		if ((i % 8) == 0)
-			PN_DATA_PRINTK("\n");
-	}
-#endif
 
 	if (skb->pkt_type == PACKET_LOOPBACK) {
 		skb_reset_mac_header(skb);
@@ -350,11 +280,7 @@ int pn_skb_send(struct sock *sk, struct sk_buff *skb,
 		goto drop;
 
 	if (!pn_addr(src))
-#ifdef CONFIG_BCM_KF_PHONET
-		src = pn_object(saddr, pn_port(src));
-#else
 		src = pn_object(saddr, pn_obj(src));
-#endif
 
 	err = pn_send(skb, dev, dst, src, res, 0);
 	dev_put(dev);
@@ -450,9 +376,10 @@ static int phonet_rcv(struct sk_buff *skb, struct net_device *dev,
 	struct phonethdr *ph;
 	struct sockaddr_pn sa;
 	u16 len;
-#ifdef CONFIG_BCM_KF_PHONET
-	int i;
-#endif
+
+	skb = skb_share_check(skb, GFP_ATOMIC);
+	if (!skb)
+		return NET_RX_DROP;
 
 	/* check we have at least a full Phonet header */
 	if (!pskb_pull(skb, sizeof(struct phonethdr)))
@@ -470,26 +397,6 @@ static int phonet_rcv(struct sk_buff *skb, struct net_device *dev,
 
 	pn_skb_get_dst_sockaddr(skb, &sa);
 
-#ifdef CONFIG_BCM_KF_PHONET
-	PN_PRINTK(
-	    "phonet rcv : phonet hdr rdev %x sdev %x res %x robj %x sobj %x netdev=%s orig_netdev=%s\n",
-	     ph->pn_rdev, ph->pn_sdev, ph->pn_res, ph->pn_robj, ph->pn_sobj,
-	     dev->name, orig_dev->name);
-
-	PN_DATA_PRINTK("PHONET : skb  data = %d\nPHONET :", skb->len);
-	for (i = 1; i <= skb->len; i++) {
-		PN_DATA_PRINTK(" %02x", skb->data[i - 1]);
-		if ((i % 8) == 0)
-			PN_DATA_PRINTK("\n");
-	}
-
-	/* check if this is multicasted */
-	if (pn_sockaddr_get_object(&sa) == PNOBJECT_MULTICAST) {
-		pn_deliver_sock_broadcast(net, skb);
-		goto out;
-	}
-#endif
-
 	/* check if this is broadcasted */
 	if (pn_sockaddr_get_addr(&sa) == PNADDR_BROADCAST) {
 		pn_deliver_sock_broadcast(net, skb);
@@ -506,11 +413,7 @@ static int phonet_rcv(struct sk_buff *skb, struct net_device *dev,
 	/* check if we are the destination */
 	if (phonet_address_lookup(net, pn_sockaddr_get_addr(&sa)) == 0) {
 		/* Phonet packet input */
-#ifdef CONFIG_BCM_KF_PHONET
-		struct sock *sk = pn_find_sock_by_sa_and_skb(net, &sa, skb);
-#else
 		struct sock *sk = pn_find_sock_by_sa(net, &sa);
-#endif
 
 		if (sk)
 			return sk_receive_skb(sk, skb, 0);
@@ -527,23 +430,17 @@ static int phonet_rcv(struct sk_buff *skb, struct net_device *dev,
 
 		out_dev = phonet_route_output(net, pn_sockaddr_get_addr(&sa));
 		if (!out_dev) {
-			LIMIT_NETDEBUG(KERN_WARNING"No Phonet route to %02X\n",
-					pn_sockaddr_get_addr(&sa));
+			net_dbg_ratelimited("No Phonet route to %02X\n",
+					    pn_sockaddr_get_addr(&sa));
 			goto out;
 		}
 
 		__skb_push(skb, sizeof(struct phonethdr));
 		skb->dev = out_dev;
 		if (out_dev == dev) {
-#ifdef CONFIG_BCM_KF_PHONET
-			LIMIT_NETDEBUG(KERN_ERR
-				       "Phonet loop to %02X on %s ori=%s\n",
-				       pn_sockaddr_get_addr(&sa), dev->name,
-				       orig_dev->name);
-#else
-			LIMIT_NETDEBUG(KERN_ERR"Phonet loop to %02X on %s\n",
-					pn_sockaddr_get_addr(&sa), dev->name);
-#endif
+			net_dbg_ratelimited("Phonet loop to %02X on %s\n",
+					    pn_sockaddr_get_addr(&sa),
+					    dev->name);
 			goto out_dev;
 		}
 		/* Some drivers (e.g. TUN) do not allocate HW header space */
@@ -573,7 +470,7 @@ static struct packet_type phonet_packet_type __read_mostly = {
 static DEFINE_MUTEX(proto_tab_lock);
 
 int __init_or_module phonet_proto_register(unsigned int protocol,
-						struct phonet_protocol *pp)
+				const struct phonet_protocol *pp)
 {
 	int err = 0;
 
@@ -595,7 +492,8 @@ int __init_or_module phonet_proto_register(unsigned int protocol,
 }
 EXPORT_SYMBOL(phonet_proto_register);
 
-void phonet_proto_unregister(unsigned int protocol, struct phonet_protocol *pp)
+void phonet_proto_unregister(unsigned int protocol,
+			const struct phonet_protocol *pp)
 {
 	mutex_lock(&proto_tab_lock);
 	BUG_ON(proto_tab[protocol] != pp);
@@ -610,13 +508,6 @@ EXPORT_SYMBOL(phonet_proto_unregister);
 static int __init phonet_init(void)
 {
 	int err;
-#ifdef CONFIG_BCM_KF_PHONET
-#ifdef ACTIVATE_PHONET_DEBUG
-	err = sysfs_create_file(kernel_kobj, &phonet_attr.attr);
-	if (err)
-		pr_alert("phonet sysfs_create_file failed: %d\n", err);
-#endif
-#endif
 
 	err = phonet_device_init();
 	if (err)

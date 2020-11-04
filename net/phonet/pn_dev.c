@@ -5,8 +5,8 @@
  *
  * Copyright (C) 2008 Nokia Corporation.
  *
- * Contact: Remi Denis-Courmont <remi.denis-courmont@nokia.com>
- * Original author: Sakari Ailus <sakari.ailus@nokia.com>
+ * Authors: Sakari Ailus <sakari.ailus@nokia.com>
+ *          Rémi Denis-Courmont
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of the GNU General Public License
@@ -33,14 +33,10 @@
 #include <net/sock.h>
 #include <net/netns/generic.h>
 #include <net/phonet/pn_dev.h>
-#ifdef CONFIG_BCM_KF_PHONET
-#include <net/phonet/phonet.h>
-#include <linux/export.h>
-#endif
 
 struct phonet_routes {
 	struct mutex		lock;
-	struct net_device	*table[64];
+	struct net_device __rcu	*table[64];
 };
 
 struct phonet_net {
@@ -48,11 +44,7 @@ struct phonet_net {
 	struct phonet_routes routes;
 };
 
-#ifdef CONFIG_BCM_KF_PHONET
-static int phonet_net_id __read_mostly;
-#else
-int phonet_net_id __read_mostly;
-#endif
+static unsigned int phonet_net_id __read_mostly;
 
 static struct phonet_net *phonet_pernet(struct net *net)
 {
@@ -276,17 +268,14 @@ static int phonet_device_autoconf(struct net_device *dev)
 static void phonet_route_autodel(struct net_device *dev)
 {
 	struct phonet_net *pnn = phonet_pernet(dev_net(dev));
-	unsigned i;
+	unsigned int i;
 	DECLARE_BITMAP(deleted, 64);
-#ifdef CONFIG_BCM_KF_PHONET
-	LIMIT_NETDEBUG(KERN_WARNING "phonet_route_autodel : %s\n", dev->name);
-#endif
 
 	/* Remove left-over Phonet routes */
 	bitmap_zero(deleted, 64);
 	mutex_lock(&pnn->routes.lock);
 	for (i = 0; i < 64; i++)
-		if (dev == pnn->routes.table[i]) {
+		if (rcu_access_pointer(pnn->routes.table[i]) == dev) {
 			RCU_INIT_POINTER(pnn->routes.table[i], NULL);
 			set_bit(i, deleted);
 		}
@@ -303,17 +292,13 @@ static void phonet_route_autodel(struct net_device *dev)
 
 /* notify Phonet of device events */
 static int phonet_device_notify(struct notifier_block *me, unsigned long what,
-				void *arg)
+				void *ptr)
 {
-	struct net_device *dev = arg;
+	struct net_device *dev = netdev_notifier_info_to_dev(ptr);
 
 	switch (what) {
 	case NETDEV_REGISTER:
-#if defined(CONFIG_BCM_KF_PHONET) && defined(CONFIG_BCM_KF_MHI)
-		if ((dev->type == ARPHRD_PHONET) || (dev->type == ARPHRD_MHI))
-#else
 		if (dev->type == ARPHRD_PHONET)
-#endif
 			phonet_device_autoconf(dev);
 		break;
 	case NETDEV_UNREGISTER:
@@ -335,7 +320,8 @@ static int __net_init phonet_init_net(struct net *net)
 {
 	struct phonet_net *pnn = phonet_pernet(net);
 
-	if (!proc_net_fops_create(net, "phonet", 0, &pn_sock_seq_fops))
+	if (!proc_create_net("phonet", 0, net->proc_net, &pn_sock_seq_ops,
+			sizeof(struct seq_net_private)))
 		return -ENOMEM;
 
 	INIT_LIST_HEAD(&pnn->pndevs.list);
@@ -346,7 +332,10 @@ static int __net_init phonet_init_net(struct net *net)
 
 static void __net_exit phonet_exit_net(struct net *net)
 {
-	proc_net_remove(net, "phonet");
+	struct phonet_net *pnn = phonet_pernet(net);
+
+	remove_proc_entry("phonet", net->proc_net);
+	WARN_ON_ONCE(!list_empty(&pnn->pndevs.list));
 }
 
 static struct pernet_operations phonet_net_ops = {
@@ -363,7 +352,8 @@ int __init phonet_device_init(void)
 	if (err)
 		return err;
 
-	proc_net_fops_create(&init_net, "pnresource", 0, &pn_res_seq_fops);
+	proc_create_net("pnresource", 0, init_net.proc_net, &pn_res_seq_ops,
+			sizeof(struct seq_net_private));
 	register_netdevice_notifier(&phonet_device_notifier);
 	err = phonet_netlink_register();
 	if (err)
@@ -376,7 +366,7 @@ void phonet_device_exit(void)
 	rtnl_unregister_all(PF_PHONET);
 	unregister_netdevice_notifier(&phonet_device_notifier);
 	unregister_pernet_subsys(&phonet_net_ops);
-	proc_net_remove(&init_net, "pnresource");
+	remove_proc_entry("pnresource", init_net.proc_net);
 }
 
 int phonet_route_add(struct net_device *dev, u8 daddr)
@@ -395,22 +385,15 @@ int phonet_route_add(struct net_device *dev, u8 daddr)
 	mutex_unlock(&routes->lock);
 	return err;
 }
-#ifdef CONFIG_BCM_KF_PHONET
-EXPORT_SYMBOL(phonet_route_add);
-#endif
 
 int phonet_route_del(struct net_device *dev, u8 daddr)
 {
 	struct phonet_net *pnn = phonet_pernet(dev_net(dev));
 	struct phonet_routes *routes = &pnn->routes;
 
-#ifdef CONFIG_BCM_KF_PHONET
-	LIMIT_NETDEBUG(KERN_WARNING "phonet_route_del : %s  addr %x\n",
-		       dev->name, daddr);
-#endif
 	daddr = daddr >> 2;
 	mutex_lock(&routes->lock);
-	if (dev == routes->table[daddr])
+	if (rcu_access_pointer(routes->table[daddr]) == dev)
 		RCU_INIT_POINTER(routes->table[daddr], NULL);
 	else
 		dev = NULL;
@@ -422,9 +405,6 @@ int phonet_route_del(struct net_device *dev, u8 daddr)
 	dev_put(dev);
 	return 0;
 }
-#ifdef CONFIG_BCM_KF_PHONET
-EXPORT_SYMBOL(phonet_route_del);
-#endif
 
 struct net_device *phonet_route_get_rcu(struct net *net, u8 daddr)
 {
@@ -450,17 +430,7 @@ struct net_device *phonet_route_output(struct net *net, u8 daddr)
 		dev_hold(dev);
 	rcu_read_unlock();
 
-#ifdef CONFIG_BCM_KF_PHONET
-	if (!dev) {
-		/* avoid to send message on the deault route
-		 * if no route fond skb is dropped */
-		//dev = phonet_device_get(net); /* Default route */
-		LIMIT_NETDEBUG(KERN_ERR
-			       "phonet_route_output : no route found !!!\n");
-	}
-#else
 	if (!dev)
 		dev = phonet_device_get(net); /* Default route */
-#endif
 	return dev;
 }
