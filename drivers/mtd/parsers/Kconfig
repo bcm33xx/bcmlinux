@@ -14,12 +14,3 @@ config MTD_SHARPSL_PARTS
 	  This provides the read-only FTL logic necessary to read the partition
 	  table from the NAND flash of Sharp SL Series (Zaurus) and the MTD
 	  partition parser using this code.
-
-config MTD_ROUTERBOOT_PARTS
-	tristate "RouterBoot flash partition parser"
-	depends on MTD && OF
-	help
-	  MikroTik RouterBoot is implemented as a multi segment system on the
-	  flash, some of which are fixed and some of which are located at
-	  variable offsets. This parser handles both cases via properly
-	  formatted DTS.

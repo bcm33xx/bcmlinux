@@ -31,7 +31,6 @@
 #include <linux/ethtool.h>
 #include <linux/phy.h>
 #include <linux/phy_led_triggers.h>
-#include <linux/sfp.h>
 #include <linux/mdio.h>
 #include <linux/io.h>
 #include <linux/uaccess.h>
@@ -339,7 +338,7 @@ static int phy_bus_match(struct device *dev, struct device_driver *drv)
 
 	if (phydev->is_c45) {
 		for (i = 1; i < num_ids; i++) {
-			if (phydev->c45_ids.device_ids[i] == 0xffffffff)
+			if (!(phydev->c45_ids.devices_in_package & (1 << i)))
 				continue;
 
 			if ((phydrv->phy_id & phydrv->phy_id_mask) ==
@@ -629,12 +628,9 @@ static int get_phy_id(struct mii_bus *bus, int addr, u32 *phy_id,
  */
 struct phy_device *get_phy_device(struct mii_bus *bus, int addr, bool is_c45)
 {
-	struct phy_c45_device_ids c45_ids;
+	struct phy_c45_device_ids c45_ids = {0};
 	u32 phy_id = 0;
 	int r;
-
-	c45_ids.devices_in_package = 0;
-	memset(c45_ids.device_ids, 0xff, sizeof(c45_ids.device_ids));
 
 	r = get_phy_id(bus, addr, &phy_id, is_c45, &c45_ids);
 	if (r)
@@ -896,6 +892,8 @@ int phy_init_hw(struct phy_device *phydev)
 
 	if (phydev->drv->soft_reset)
 		ret = phydev->drv->soft_reset(phydev);
+	else
+		ret = genphy_soft_reset(phydev);
 
 	if (ret < 0)
 		return ret;
@@ -952,65 +950,6 @@ void phy_attached_print(struct phy_device *phydev, const char *fmt, ...)
 	}
 }
 EXPORT_SYMBOL(phy_attached_print);
-
-/**
- * phy_sfp_attach - attach the SFP bus to the PHY upstream network device
- * @upstream: pointer to the phy device
- * @bus: sfp bus representing cage being attached
- *
- * This is used to fill in the sfp_upstream_ops .attach member.
- */
-void phy_sfp_attach(void *upstream, struct sfp_bus *bus)
-{
-	struct phy_device *phydev = upstream;
-
-	if (phydev->attached_dev)
-		phydev->attached_dev->sfp_bus = bus;
-	phydev->sfp_bus_attached = true;
-}
-EXPORT_SYMBOL(phy_sfp_attach);
-
-/**
- * phy_sfp_detach - detach the SFP bus from the PHY upstream network device
- * @upstream: pointer to the phy device
- * @bus: sfp bus representing cage being attached
- *
- * This is used to fill in the sfp_upstream_ops .detach member.
- */
-void phy_sfp_detach(void *upstream, struct sfp_bus *bus)
-{
-	struct phy_device *phydev = upstream;
-
-	if (phydev->attached_dev)
-		phydev->attached_dev->sfp_bus = NULL;
-	phydev->sfp_bus_attached = false;
-}
-EXPORT_SYMBOL(phy_sfp_detach);
-
-/**
- * phy_sfp_probe - probe for a SFP cage attached to this PHY device
- * @phydev: Pointer to phy_device
- * @ops: SFP's upstream operations
- */
-int phy_sfp_probe(struct phy_device *phydev,
-		  const struct sfp_upstream_ops *ops)
-{
-	struct sfp_bus *bus;
-	int ret;
-
-	if (phydev->mdio.dev.fwnode) {
-		bus = sfp_bus_find_fwnode(phydev->mdio.dev.fwnode);
-		if (IS_ERR(bus))
-			return PTR_ERR(bus);
-
-		phydev->sfp_bus = bus;
-
-		ret = sfp_bus_add_upstream(bus, phydev, ops);
-		sfp_bus_put(bus);
-	}
-	return 0;
-}
-EXPORT_SYMBOL(phy_sfp_probe);
 
 /**
  * phy_attach_direct - attach a network device to a given PHY device pointer
@@ -1084,9 +1023,6 @@ int phy_attach_direct(struct net_device *dev, struct phy_device *phydev,
 	phydev->phy_link_change = phy_link_change;
 	phydev->attached_dev = dev;
 	dev->phydev = phydev;
-
-	if (phydev->sfp_bus_attached)
-		dev->sfp_bus = phydev->sfp_bus;
 
 	/* Some Ethernet drivers try to connect to a PHY device before
 	 * calling register_netdevice() -> netdev_register_kobject() and
@@ -1207,9 +1143,6 @@ void phy_detach(struct phy_device *phydev)
 	struct module *ndev_owner = dev->dev.parent->driver->owner;
 	struct mii_bus *bus;
 
-	if (phydev->drv && phydev->drv->detach)
-		phydev->drv->detach(phydev);
-
 	if (phydev->sysfs_links) {
 		sysfs_remove_link(&dev->dev.kobj, "phydev");
 		sysfs_remove_link(&phydev->mdio.dev.kobj, "attached_dev");
@@ -1221,7 +1154,8 @@ void phy_detach(struct phy_device *phydev)
 
 	phy_led_triggers_unregister(phydev);
 
-	module_put(phydev->mdio.dev.driver->owner);
+	if (phydev->mdio.dev.driver)
+		module_put(phydev->mdio.dev.driver->owner);
 
 	/* If the device had no specific driver before (i.e. - it
 	 * was using the generic driver), we unbind the device
@@ -1583,9 +1517,6 @@ int genphy_update_link(struct phy_device *phydev)
 {
 	int status;
 
-	if (phydev->drv && phydev->drv->update_link)
-		return phydev->drv->update_link(phydev);
-
 	/* The link state is latched low so that momentary link
 	 * drops can be detected. Do not double-read the status
 	 * in polling mode to detect such short link drops.
@@ -1853,49 +1784,6 @@ int phy_set_max_speed(struct phy_device *phydev, u32 max_speed)
 }
 EXPORT_SYMBOL(phy_set_max_speed);
 
-/**
- * phy_support_asym_pause - Enable support of asym pause
- * @phydev: target phy_device struct
- *
- * Description: Called by the MAC to indicate is supports Asym Pause.
- */
-void phy_support_asym_pause(struct phy_device *phydev)
-{
-	phydev->supported |= SUPPORTED_Pause | SUPPORTED_Asym_Pause;
-	phydev->advertising = phydev->supported;
-}
-EXPORT_SYMBOL(phy_support_asym_pause);
-
-/**
- * phy_set_asym_pause - Configure Pause and Asym Pause
- * @phydev: target phy_device struct
- * @rx: Receiver Pause is supported
- * @tx: Transmit Pause is supported
- *
- * Description: Configure advertised Pause support depending on if
- * transmit and receiver pause is supported. If there has been a
- * change in adverting, trigger a new autoneg. Generally called from
- * the set_pauseparam .ndo.
- */
-void phy_set_asym_pause(struct phy_device *phydev, bool rx, bool tx)
-{
-	u16 oldadv = phydev->advertising;
-	u16 newadv = oldadv &= ~(SUPPORTED_Pause | SUPPORTED_Asym_Pause);
-
-	if (rx)
-		newadv |= SUPPORTED_Pause | SUPPORTED_Asym_Pause;
-	if (tx)
-		newadv ^= SUPPORTED_Asym_Pause;
-
-	if (oldadv != newadv) {
-		phydev->advertising = newadv;
-
-		if (phydev->autoneg)
-			phy_start_aneg(phydev);
-	}
-}
-EXPORT_SYMBOL(phy_set_asym_pause);
-
 static void of_set_phy_supported(struct phy_device *phydev)
 {
 	struct device_node *node = phydev->mdio.dev.of_node;
@@ -2027,9 +1915,6 @@ static int phy_remove(struct device *dev)
 	mutex_lock(&phydev->lock);
 	phydev->state = PHY_DOWN;
 	mutex_unlock(&phydev->lock);
-
-	sfp_bus_del_upstream(phydev->sfp_bus);
-	phydev->sfp_bus = NULL;
 
 	if (phydev->drv && phydev->drv->remove) {
 		phydev->drv->remove(phydev);

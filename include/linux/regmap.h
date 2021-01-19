@@ -187,7 +187,7 @@ struct reg_sequence {
 	pollret ?: ((cond) ? 0 : -ETIMEDOUT); \
 })
 
-#if IS_REACHABLE(CONFIG_REGMAP)
+#ifdef CONFIG_REGMAP
 
 enum regmap_endian {
 	/* Unspecified -> 0 -> Backwards compatible default */

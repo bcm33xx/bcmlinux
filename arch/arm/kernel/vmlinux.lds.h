@@ -22,13 +22,13 @@
 #define ARM_MMU_DISCARD(x)
 #else
 #define ARM_MMU_KEEP(x)
-#define ARM_MMU_DISCARD(x)	KEEP(x)
+#define ARM_MMU_DISCARD(x)	x
 #endif
 
 #define PROC_INFO							\
 		. = ALIGN(4);						\
 		__proc_info_begin = .;					\
-		KEEP(*(.proc.info.init))				\
+		*(.proc.info.init)					\
 		__proc_info_end = .;
 
 #define HYPERVISOR_TEXT							\
@@ -39,11 +39,11 @@
 #define IDMAP_TEXT							\
 		ALIGN_FUNCTION();					\
 		__idmap_text_start = .;					\
-		KEEP(*(.idmap.text))					\
+		*(.idmap.text)						\
 		__idmap_text_end = .;					\
 		. = ALIGN(PAGE_SIZE);					\
 		__hyp_idmap_text_start = .;				\
-		KEEP(*(.hyp.idmap.text))				\
+		*(.hyp.idmap.text)					\
 		__hyp_idmap_text_end = .;
 
 #define ARM_DISCARD							\
@@ -86,12 +86,12 @@
 	. = ALIGN(8);							\
 	.ARM.unwind_idx : {						\
 		__start_unwind_idx = .;					\
-		KEEP(*(.ARM.exidx*))					\
+		*(.ARM.exidx*)						\
 		__stop_unwind_idx = .;					\
 	}								\
 	.ARM.unwind_tab : {						\
 		__start_unwind_tab = .;					\
-		KEEP(*(.ARM.extab*))					\
+		*(.ARM.extab*)						\
 		__stop_unwind_tab = .;					\
 	}
 
@@ -102,14 +102,14 @@
 #define ARM_VECTORS							\
 	__vectors_start = .;						\
 	.vectors 0xffff0000 : AT(__vectors_start) {			\
-		KEEP(*(.vectors))					\
+		*(.vectors)						\
 	}								\
 	. = __vectors_start + SIZEOF(.vectors);				\
 	__vectors_end = .;						\
 									\
 	__stubs_start = .;						\
 	.stubs ADDR(.vectors) + 0x1000 : AT(__stubs_start) {		\
-		KEEP(*(.stubs))						\
+		*(.stubs)						\
 	}								\
 	. = __stubs_start + SIZEOF(.stubs);				\
 	__stubs_end = .;						\
