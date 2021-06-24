@@ -113,7 +113,9 @@ static void nft_flow_offload_eval(const struct nft_expr *expr,
 	if (nft_flow_route(pkt, ct, &route, dir) < 0)
 		goto err_flow_route;
 
-	flow = flow_offload_alloc(ct, &route);
+	/* Added skb parameter ~@ND_Iain */
+	flow = flow_offload_alloc(ct, &route,pkt->skb);
+
 	if (!flow)
 		goto err_flow_alloc;
 
