@@ -11,11 +11,17 @@
 #include <net/netfilter/nf_conntrack_core.h>
 #include <net/netfilter/nf_conntrack_tuple.h>
 #include <net/netfilter/nf_conntrack_acct.h>
+#include <net/dsfield.h>
+
+#define DSCP_MASK ((__u8)0xfc) /* 11111100 */
 
 struct flow_offload_entry {
 	struct flow_offload	flow;
 	struct nf_conn		*ct;
 	struct rcu_head		rcu_head;
+	/* Added for fwmark tracking */
+	__u32			mark;
+	__u8			dsfield;
 };
 
 static DEFINE_MUTEX(flowtable_lock);
@@ -57,7 +63,7 @@ flow_offload_fill_dir(struct flow_offload *flow, struct nf_conn *ct,
 }
 
 struct flow_offload *
-flow_offload_alloc(struct nf_conn *ct, struct nf_flow_route *route)
+flow_offload_alloc(struct nf_conn *ct, struct nf_flow_route *route, struct sk_buff *skb)
 {
 	struct flow_offload_entry *entry;
 	struct flow_offload *flow;
@@ -79,6 +85,19 @@ flow_offload_alloc(struct nf_conn *ct, struct nf_flow_route *route)
 		goto err_dst_cache_reply;
 
 	entry->ct = ct;
+	/* store skbmark ~@ND_Iain */
+	entry->mark = skb->mark;
+       /* store dsfield */
+       if(entry->ct) {
+               switch(nf_ct_l3num(entry->ct)) {
+               case PF_INET:
+                       entry->dsfield = ipv4_get_dsfield(ip_hdr(skb));
+                       break;
+               case PF_INET6:
+                       entry->dsfield = ipv6_get_dsfield((struct ipv6hdr*)ip_hdr(skb));
+                       break;
+               }
+       }
 
 	flow_offload_fill_dir(flow, ct, route, FLOW_OFFLOAD_DIR_ORIGINAL);
 	flow_offload_fill_dir(flow, ct, route, FLOW_OFFLOAD_DIR_REPLY);
@@ -161,6 +180,20 @@ void nf_flow_table_acct(struct flow_offload *flow, struct sk_buff *skb, int dir)
 
 		atomic64_inc(&counter[dir].packets);
 		atomic64_add(skb->len, &counter[dir].bytes);
+	}
+
+	/* restore fwmark ~@ND_Iain */
+	skb->mark = entry->mark;
+	/* store dsfield */
+	if(entry->ct) {
+		switch(nf_ct_l3num(entry->ct)) {
+		case PF_INET:
+			entry->dsfield = ipv4_get_dsfield(ip_hdr(skb));
+			break;
+		case PF_INET6:
+			entry->dsfield = ipv6_get_dsfield((struct ipv6hdr*)ip_hdr(skb));
+			break;
+		}
 	}
 }
 EXPORT_SYMBOL_GPL(nf_flow_table_acct);
