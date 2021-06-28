@@ -293,7 +293,8 @@ flowoffload_tg(struct sk_buff *skb, const struct xt_action_param *par)
 	dir = CTINFO2DIR(ctinfo);
 
 	if (xt_flowoffload_route(skb, ct, par, &route, dir) == 0)
-		flow = flow_offload_alloc(ct, &route);
+		/* add skb parameter ~@ND_Iain */
+		flow = flow_offload_alloc(ct, &route, skb);
 
 	dst_release(route.tuple[dir].dst);
 	dst_release(route.tuple[!dir].dst);
