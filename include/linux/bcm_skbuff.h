@@ -472,6 +472,14 @@ struct sk_buff {
 	};
 #endif
 
+	/*
+	 * Inserted inbetween headers_start and headers_end and
+	 * after fkbuff members so that field is included in header
+	 * copy and does not interfere with accelerator bin kmods
+	 * respectively ~@Netduma_Iain.
+	 */
+	__u32			extra_mark[1];
+
 	union {
 		__be16		inner_protocol;
 		__u8		inner_ipproto;

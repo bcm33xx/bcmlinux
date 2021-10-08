@@ -109,6 +109,7 @@ struct nf_conn {
 
 #if defined(CONFIG_NF_CONNTRACK_MARK)
 	u_int32_t mark;
+	u_int32_t extra_mark[1];
 #endif
 
 #ifdef CONFIG_NF_CONNTRACK_SECMARK

@@ -42,17 +42,21 @@ connmark_tg_shift(struct sk_buff *skb, const struct xt_connmark_tginfo3 *info)
 	u_int32_t new_targetmark;
 	struct nf_conn *ct;
 	u_int32_t newmark;
+	u_int32_t *pcmark, *psmark;
 	u_int8_t dscp;
 
 	ct = nf_ct_get(skb, &ctinfo);
 	if (ct == NULL)
 		return XT_CONTINUE;
 
+	psmark = info->idx ? &skb->extra_mark[0] : &skb->mark;
+	pcmark = info->idx ? &ct->extra_mark[0] : &ct->mark;
+
 	switch (info->mode) {
 	case XT_CONNMARK_SET:
 		newmark = ct->mark;
 		if (info->func & XT_CONNMARK_VALUE) {
-			newmark = (newmark & ~info->ctmask) ^ info->ctmark;
+			newmark = ((*pcmark) & ~info->ctmask) ^ info->ctmark;
 			if (info->shift_dir == D_SHIFT_RIGHT)
 				newmark >>= info->shift_bits;
 			else
@@ -68,35 +72,35 @@ connmark_tg_shift(struct sk_buff *skb, const struct xt_connmark_tginfo3 *info)
 			newmark = (newmark & ~info->ctmark) |
 				  (info->ctmask | (dscp << info->shift_bits));
 		}
-		if (ct->mark != newmark) {
-			ct->mark = newmark;
+		if ((*pcmark) != newmark) {
+			*pcmark = newmark;
 			nf_conntrack_event_cache(IPCT_MARK, ct);
 		}
 		break;
 	case XT_CONNMARK_SAVE:
-		new_targetmark = (skb->mark & info->nfmask);
+		new_targetmark = ((*psmark) & info->nfmask);
 		if (info->shift_dir == D_SHIFT_RIGHT)
 			new_targetmark >>= info->shift_bits;
 		else
 			new_targetmark <<= info->shift_bits;
 
-		newmark = (ct->mark & ~info->ctmask) ^
+		newmark = ((*pcmark) & ~info->ctmask) ^
 			  new_targetmark;
-		if (ct->mark != newmark) {
-			ct->mark = newmark;
+		if ((*pcmark) != newmark) {
+			(*pcmark) = newmark;
 			nf_conntrack_event_cache(IPCT_MARK, ct);
 		}
 		break;
 	case XT_CONNMARK_RESTORE:
-		new_targetmark = (ct->mark & info->ctmask);
+		new_targetmark = ((*pcmark) & info->ctmask);
 		if (info->shift_dir == D_SHIFT_RIGHT)
 			new_targetmark >>= info->shift_bits;
 		else
 			new_targetmark <<= info->shift_bits;
 
-		newmark = (skb->mark & ~info->nfmask) ^
+		newmark = ((*psmark) & ~info->nfmask) ^
 			  new_targetmark;
-		skb->mark = newmark;
+		*psmark = newmark;
 		break;
 	}
 	return XT_CONTINUE;
@@ -111,6 +115,7 @@ connmark_tg(struct sk_buff *skb, const struct xt_action_param *par)
 		.ctmask	= info->ctmask,
 		.nfmask	= info->nfmask,
 		.mode	= info->mode,
+		.idx	= info->idx,
 		.func	= XT_CONNMARK_VALUE
 	};
 
@@ -162,12 +167,15 @@ connmark_mt(const struct sk_buff *skb, struct xt_action_param *par)
 	const struct xt_connmark_mtinfo1 *info = par->matchinfo;
 	enum ip_conntrack_info ctinfo;
 	const struct nf_conn *ct;
+	u_int32_t cmark;
 
 	ct = nf_ct_get(skb, &ctinfo);
 	if (ct == NULL)
 		return false;
 
-	return ((ct->mark & info->mask) == info->mark) ^ info->invert;
+	cmark = info->idx ? ct->extra_mark[0] : ct->mark;
+
+	return ((cmark & info->mask) == info->mark) ^ info->invert;
 }
 
 static int connmark_mt_check(const struct xt_mtchk_param *par)

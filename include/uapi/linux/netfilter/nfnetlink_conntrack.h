@@ -58,6 +58,8 @@ enum ctattr_type {
 #if defined(CONFIG_BCM_KF_DPI)
 	CTA_DPI,
 #endif
+	CTA_EXTRA_MARK,
+	CTA_EXTRA_MARK_MASK,
 	__CTA_MAX
 };
 #define CTA_MAX (__CTA_MAX - 1)
