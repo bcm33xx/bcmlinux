@@ -29,8 +29,10 @@ static unsigned int
 mark_tg(struct sk_buff *skb, const struct xt_action_param *par)
 {
 	const struct xt_mark_tginfo2 *info = par->targinfo;
+	__u32 *pmark;
 
-	skb->mark = (skb->mark & ~info->mask) ^ info->mark;
+	pmark = info->idx ? &skb->extra_mark[0] : &skb->mark;
+	*pmark = ((*pmark) & ~info->mask) ^ info->mark;
 	return XT_CONTINUE;
 }
 
@@ -38,8 +40,10 @@ static bool
 mark_mt(const struct sk_buff *skb, struct xt_action_param *par)
 {
 	const struct xt_mark_mtinfo1 *info = par->matchinfo;
+	__u32 mark;
 
-	return ((skb->mark & info->mask) == info->mark) ^ info->invert;
+        mark = info->idx ? skb->extra_mark[0] : skb->mark;
+	return ((mark & info->mask) == info->mark) ^ info->invert;
 }
 
 static struct xt_target mark_tg_reg __read_mostly = {
