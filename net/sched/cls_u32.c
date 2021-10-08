@@ -147,7 +147,7 @@ next_knode:
 		}
 
 #ifdef CONFIG_CLS_U32_MARK
-		if ((skb->mark & n->mask) != n->val) {
+               if ((skb->priority & n->mask) != n->val) {
 			n = rcu_dereference_bh(n->next);
 			goto next_knode;
 		} else {

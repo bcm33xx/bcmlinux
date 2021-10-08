@@ -407,6 +407,7 @@ nfqnl_build_packet_message(struct net *net, struct nfqnl_instance *queue,
 		+ nla_total_size(sizeof(u_int32_t))	/* ifindex */
 #endif
 		+ nla_total_size(sizeof(u_int32_t))	/* mark */
+		+ nla_total_size(sizeof(u_int32_t))	/* extra_mark */
 		+ nla_total_size(sizeof(struct nfqnl_msg_packet_hw))
 		+ nla_total_size(sizeof(u_int32_t))	/* skbinfo */
 		+ nla_total_size(sizeof(u_int32_t));	/* cap_len */
@@ -563,6 +564,9 @@ nfqnl_build_packet_message(struct net *net, struct nfqnl_instance *queue,
 
 	if (entskb->mark &&
 	    nla_put_be32(skb, NFQA_MARK, htonl(entskb->mark)))
+		goto nla_put_failure;
+	if (entskb->extra_mark[0] &&
+	    nla_put_be32(skb, NFQA_EXTRA_MARK, htonl(entskb->extra_mark[0])))
 		goto nla_put_failure;
 
 	if (indev && entskb->dev &&
@@ -1014,6 +1018,7 @@ static const struct nla_policy nfqa_vlan_policy[NFQA_VLAN_MAX + 1] = {
 static const struct nla_policy nfqa_verdict_policy[NFQA_MAX+1] = {
 	[NFQA_VERDICT_HDR]	= { .len = sizeof(struct nfqnl_msg_verdict_hdr) },
 	[NFQA_MARK]		= { .type = NLA_U32 },
+	[NFQA_EXTRA_MARK]	= { .type = NLA_U32 },
 	[NFQA_PAYLOAD]		= { .type = NLA_UNSPEC },
 	[NFQA_CT]		= { .type = NLA_UNSPEC },
 	[NFQA_EXP]		= { .type = NLA_UNSPEC },
@@ -1023,6 +1028,7 @@ static const struct nla_policy nfqa_verdict_policy[NFQA_MAX+1] = {
 static const struct nla_policy nfqa_verdict_batch_policy[NFQA_MAX+1] = {
 	[NFQA_VERDICT_HDR]	= { .len = sizeof(struct nfqnl_msg_verdict_hdr) },
 	[NFQA_MARK]		= { .type = NLA_U32 },
+	[NFQA_EXTRA_MARK]	= { .type = NLA_U32 }
 };
 
 static struct nfqnl_instance *
@@ -1105,6 +1111,8 @@ static int nfqnl_recv_verdict_batch(struct net *net, struct sock *ctnl,
 	list_for_each_entry_safe(entry, tmp, &batch_list, list) {
 		if (nfqa[NFQA_MARK])
 			entry->skb->mark = ntohl(nla_get_be32(nfqa[NFQA_MARK]));
+		if (nfqa[NFQA_EXTRA_MARK])
+			entry->skb->extra_mark[0] = ntohl(nla_get_be32(nfqa[NFQA_EXTRA_MARK]));
 
 		nfqnl_reinject(entry, verdict);
 	}
@@ -1228,6 +1236,8 @@ static int nfqnl_recv_verdict(struct net *net, struct sock *ctnl,
 
 	if (nfqa[NFQA_MARK])
 		entry->skb->mark = ntohl(nla_get_be32(nfqa[NFQA_MARK]));
+	if (nfqa[NFQA_EXTRA_MARK])
+		entry->skb->extra_mark[0] = ntohl(nla_get_be32(nfqa[NFQA_EXTRA_MARK]));
 
 	nfqnl_reinject(entry, verdict);
 	return 0;

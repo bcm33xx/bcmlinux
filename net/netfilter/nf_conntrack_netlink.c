@@ -323,8 +323,20 @@ static int ctnetlink_dump_mark(struct sk_buff *skb, const struct nf_conn *ct)
 nla_put_failure:
 	return -1;
 }
+
+static inline int
+ctnetlink_dump_extra_mark(struct sk_buff *skb, const struct nf_conn *ct)
+{
+	if (nla_put_be32(skb, CTA_EXTRA_MARK, htonl(ct->extra_mark[0])))
+		goto nla_put_failure;
+	return 0;
+
+nla_put_failure:
+	return -1;
+}
 #else
 #define ctnetlink_dump_mark(a, b) (0)
+#define ctnetlink_dump_extra_mark(a, b) (0)
 #endif
 
 #ifdef CONFIG_NF_CONNTRACK_SECMARK
@@ -559,6 +571,7 @@ ctnetlink_fill_info(struct sk_buff *skb, u32 portid, u32 seq, u32 type,
 	    ctnetlink_dump_timestamp(skb, ct) < 0 ||
 	    ctnetlink_dump_helpinfo(skb, ct) < 0 ||
 	    ctnetlink_dump_mark(skb, ct) < 0 ||
+	    ctnetlink_dump_extra_mark(skb, ct) < 0 ||
 	    ctnetlink_dump_secctx(skb, ct) < 0 ||
 	    ctnetlink_dump_labels(skb, ct) < 0 ||
 	    ctnetlink_dump_id(skb, ct) < 0 ||
@@ -669,6 +682,7 @@ static size_t ctnetlink_nlmsg_size(const struct nf_conn *ct)
 #endif
 #ifdef CONFIG_NF_CONNTRACK_MARK
 	       + nla_total_size(sizeof(u_int32_t)) /* CTA_MARK */
+	       + nla_total_size(sizeof(u_int32_t)) /* CTA_EXTRA_MARK */
 #endif
 #ifdef CONFIG_NF_CONNTRACK_ZONES
 	       + nla_total_size(sizeof(u_int16_t)) /* CTA_ZONE|CTA_TUPLE_ZONE */
@@ -830,7 +844,7 @@ struct ctnetlink_filter {
 	struct {
 		u_int32_t val;
 		u_int32_t mask;
-	} mark;
+	} mark, extra_mark;
 };
 
 static struct ctnetlink_filter *
@@ -843,8 +857,15 @@ ctnetlink_alloc_filter(const struct nlattr * const cda[])
 	if (filter == NULL)
 		return ERR_PTR(-ENOMEM);
 
-	filter->mark.val = ntohl(nla_get_be32(cda[CTA_MARK]));
-	filter->mark.mask = ntohl(nla_get_be32(cda[CTA_MARK_MASK]));
+	if (cda[CTA_MARK] && cda[CTA_MARK_MASK]) {
+		filter->mark.val = ntohl(nla_get_be32(cda[CTA_MARK]));
+		filter->mark.mask = ntohl(nla_get_be32(cda[CTA_MARK_MASK]));
+	}
+
+	if (cda[CTA_EXTRA_MARK] && cda[CTA_EXTRA_MARK_MASK]) {
+		filter->extra_mark.val = ntohl(nla_get_be32(cda[CTA_EXTRA_MARK]));
+		filter->extra_mark.mask = ntohl(nla_get_be32(cda[CTA_EXTRA_MARK_MASK]));
+	}
 
 	return filter;
 #else
@@ -857,7 +878,8 @@ static int ctnetlink_start(struct netlink_callback *cb)
 	const struct nlattr * const *cda = cb->data;
 	struct ctnetlink_filter *filter = NULL;
 
-	if (cda[CTA_MARK] && cda[CTA_MARK_MASK]) {
+	if ((cda[CTA_MARK] && cda[CTA_MARK_MASK]) ||
+		(cda[CTA_EXTRA_MARK] && cda[CTA_EXTRA_MARK_MASK]) ) {
 		filter = ctnetlink_alloc_filter(cda);
 		if (IS_ERR(filter))
 			return PTR_ERR(filter);
@@ -876,6 +898,9 @@ static int ctnetlink_filter_match(struct nf_conn *ct, void *data)
 
 #ifdef CONFIG_NF_CONNTRACK_MARK
 	if ((ct->mark & filter->mark.mask) == filter->mark.val)
+		return 1;
+
+	if((ct->extra_mark[0] & filter->extra_mark.mask) == filter->extra_mark.val)
 		return 1;
 #endif
 
@@ -1198,6 +1223,7 @@ static const struct nla_policy ct_nla_policy[CTA_MAX+1] = {
 	[CTA_NAT_SRC]		= { .type = NLA_NESTED },
 	[CTA_TIMEOUT] 		= { .type = NLA_U32 },
 	[CTA_MARK]		= { .type = NLA_U32 },
+	[CTA_EXTRA_MARK]	= { .type = NLA_U32 },
 	[CTA_ID]		= { .type = NLA_U32 },
 	[CTA_NAT_DST]		= { .type = NLA_NESTED },
 	[CTA_TUPLE_MASTER]	= { .type = NLA_NESTED },
@@ -1205,6 +1231,7 @@ static const struct nla_policy ct_nla_policy[CTA_MAX+1] = {
 	[CTA_NAT_SEQ_ADJ_REPLY] = { .type = NLA_NESTED },
 	[CTA_ZONE]		= { .type = NLA_U16 },
 	[CTA_MARK_MASK]		= { .type = NLA_U32 },
+	[CTA_EXTRA_MARK_MASK]	= { .type = NLA_U32 },
 	[CTA_LABELS]		= { .type = NLA_BINARY,
 				    .len = NF_CT_LABELS_MAX_SIZE },
 	[CTA_LABELS_MASK]	= { .type = NLA_BINARY,
@@ -1225,7 +1252,8 @@ static int ctnetlink_flush_conntrack(struct net *net,
 {
 	struct ctnetlink_filter *filter = NULL;
 
-	if (cda[CTA_MARK] && cda[CTA_MARK_MASK]) {
+	if ((cda[CTA_MARK] && cda[CTA_MARK_MASK]) ||
+		(cda[CTA_EXTRA_MARK] && cda[CTA_EXTRA_MARK_MASK]) ) {
 		filter = ctnetlink_alloc_filter(cda);
 		if (IS_ERR(filter))
 			return PTR_ERR(filter);
@@ -1881,6 +1909,9 @@ ctnetlink_change_conntrack(struct nf_conn *ct,
 #if defined(CONFIG_NF_CONNTRACK_MARK)
 	if (cda[CTA_MARK])
 		ct->mark = ntohl(nla_get_be32(cda[CTA_MARK]));
+
+	if (cda[CTA_EXTRA_MARK])
+		ct->extra_mark[0] = ntohl(nla_get_be32(cda[CTA_EXTRA_MARK]));
 #endif
 
 	if (cda[CTA_SEQ_ADJ_ORIG] || cda[CTA_SEQ_ADJ_REPLY]) {
@@ -2025,6 +2056,9 @@ ctnetlink_create_conntrack(struct net *net,
 #if defined(CONFIG_NF_CONNTRACK_MARK)
 	if (cda[CTA_MARK])
 		ct->mark = ntohl(nla_get_be32(cda[CTA_MARK]));
+
+	if (cda[CTA_EXTRA_MARK])
+		ct->extra_mark[0] = ntohl(nla_get_be32(cda[CTA_EXTRA_MARK]));
 #endif
 
 	/* setup master conntrack: this is a confirmed expectation */
@@ -2359,6 +2393,7 @@ ctnetlink_glue_build_size(const struct nf_conn *ct)
 #endif
 #ifdef CONFIG_NF_CONNTRACK_MARK
 	       + nla_total_size(sizeof(u_int32_t)) /* CTA_MARK */
+	       + nla_total_size(sizeof(u_int32_t)) /* CTA_EXTRA_MARK */
 #endif
 #ifdef CONFIG_NF_CONNTRACK_ZONES
 	       + nla_total_size(sizeof(u_int16_t)) /* CTA_ZONE|CTA_TUPLE_ZONE */
@@ -2435,6 +2470,9 @@ static int __ctnetlink_glue_build(struct sk_buff *skb, struct nf_conn *ct)
 
 #ifdef CONFIG_NF_CONNTRACK_MARK
 	if (ct->mark && ctnetlink_dump_mark(skb, ct) < 0)
+		goto nla_put_failure;
+
+	if (ct->extra_mark[0] && ctnetlink_dump_extra_mark(skb, ct) < 0)
 		goto nla_put_failure;
 #endif
 	if (ctnetlink_dump_labels(skb, ct) < 0)
@@ -2529,6 +2567,16 @@ ctnetlink_glue_parse_ct(const struct nlattr *cda[], struct nf_conn *ct)
 		newmark = (ct->mark & mask) ^ mark;
 		if (newmark != ct->mark)
 			ct->mark = newmark;
+	}
+	if (cda[CTA_EXTRA_MARK]) {
+		u32 mask = 0, mark, newmark;
+		if (cda[CTA_EXTRA_MARK_MASK])
+			mask = ~ntohl(nla_get_be32(cda[CTA_EXTRA_MARK_MASK]));
+
+		mark = ntohl(nla_get_be32(cda[CTA_EXTRA_MARK]));
+		newmark = (ct->extra_mark[0] & mask) ^ mark;
+		if (newmark != ct->extra_mark[0])
+			ct->extra_mark[0] = newmark;
 	}
 #endif
 	return 0;

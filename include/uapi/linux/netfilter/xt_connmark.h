@@ -32,21 +32,25 @@ enum {
 struct xt_connmark_tginfo1 {
 	__u32 ctmark, ctmask, nfmask;
 	__u8 mode;
+	__u8 idx;
 };
 
 struct xt_connmark_tginfo2 {
 	__u32 ctmark, ctmask, nfmask;
 	__u8 shift_dir, shift_bits, mode;
+	__u8 idx;
 };
 
 struct xt_connmark_tginfo3 {
 	__u32 ctmark, ctmask, nfmask;
 	__u8 shift_dir, shift_bits, mode, func;
+	__u8 idx;
 };
 
 struct xt_connmark_mtinfo1 {
 	__u32 mark, mask;
 	__u8 invert;
+	__u8 idx;
 };
 
 #endif /*_XT_CONNMARK_H*/
