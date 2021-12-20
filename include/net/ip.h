@@ -600,6 +600,9 @@ enum ip_defrag_users {
 	IP_DEFRAG_VS_FWD,
 	IP_DEFRAG_AF_PACKET,
 	IP_DEFRAG_MACVLAN,
+#if defined(CONFIG_BCM_KF_MAP) && IS_ENABLED(CONFIG_BCM_MAP)
+	IP_DEFRAG_MAP,
+#endif
 };
 
 /* Return true if the value of 'user' is between 'lower_bond'
