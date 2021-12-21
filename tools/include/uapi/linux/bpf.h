@@ -2686,7 +2686,11 @@ enum {
 	BPF_TCP_LISTEN,
 	BPF_TCP_CLOSING,	/* Now a valid state */
 	BPF_TCP_NEW_SYN_RECV,
-#if ((defined(CONFIG_BCM_KF_MPTCP) && defined(CONFIG_BCM_MPTCP)) || !defined(CONFIG_BCM_IN_KERNEL))
+/* HACK: Enable this unconditionally (it is enabled in BCM's build system).
+ *       There are static asserts failing if the enums do not match (see comment above).
+ */
+/* #if ((defined(CONFIG_BCM_KF_MPTCP) && defined(CONFIG_BCM_MPTCP)) || !defined(CONFIG_BCM_IN_KERNEL)) */
+#if 1
 	BPF_TCP_RST_WAIT,
 #endif
 
