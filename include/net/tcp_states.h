@@ -26,6 +26,13 @@ enum {
 	TCP_LISTEN,
 	TCP_CLOSING,	/* Now a valid state */
 	TCP_NEW_SYN_RECV,
+/* HACK: Enable this unconditionally (it is enabled in BCM's build system).
+ *       There are static asserts failing if the enums do not match (see comment above).
+ */
+/* #if defined(CONFIG_BCM_KF_MPTCP) && defined(CONFIG_BCM_MPTCP) */
+#if 1
+	TCP_RST_WAIT,
+#endif
 
 	TCP_MAX_STATES	/* Leave at the end! */
 };
@@ -47,6 +54,9 @@ enum {
 	TCPF_LISTEN	 = (1 << TCP_LISTEN),
 	TCPF_CLOSING	 = (1 << TCP_CLOSING),
 	TCPF_NEW_SYN_RECV = (1 << TCP_NEW_SYN_RECV),
+#if defined(CONFIG_BCM_KF_MPTCP) && defined(CONFIG_BCM_MPTCP)
+	TCPF_RST_WAIT	 = (1 << TCP_RST_WAIT),
+#endif
 };
 
 #endif	/* _LINUX_TCP_STATES_H */

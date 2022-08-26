@@ -314,10 +314,17 @@ struct ieee80211_sta_he_cap {
  *
  * @types_mask: interface types mask
  * @he_cap: holds the HE capabilities
+#ifdef CONFIG_BCM_KF_NL80211_HE_6G_CAP_SUPPORT
+ * @he_6ghz_capa: HE 6 GHz capabilities, must be filled in for a
+ *	6 GHz band channel (and 0 may be valid value).
+#endif
  */
 struct ieee80211_sband_iftype_data {
 	u16 types_mask;
 	struct ieee80211_sta_he_cap he_cap;
+#ifdef CONFIG_BCM_KF_NL80211_HE_6G_CAP_SUPPORT
+	struct ieee80211_he_6ghz_capa he_6ghz_capa;
+#endif /* CONFIG_BCM_KF_NL80211_HE_6G_CAP_SUPPORT */
 };
 
 /**

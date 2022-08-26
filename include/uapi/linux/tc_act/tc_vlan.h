@@ -19,6 +19,10 @@
 #define TCA_VLAN_ACT_PUSH	2
 #define TCA_VLAN_ACT_MODIFY	3
 
+#ifdef CONFIG_BCM_KF_ENHANCED_TC
+#define TCA_VLAN_PRIORITY_COPY 0xff
+#endif /* CONFIG_BCM_KF_ENHANCED_TC */
+
 struct tc_vlan {
 	tc_gen;
 	int v_action;
