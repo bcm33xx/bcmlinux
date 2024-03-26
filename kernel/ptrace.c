@@ -937,7 +937,7 @@ ptrace_get_syscall_info_entry(struct task_struct *child, struct pt_regs *regs,
 
 	info->op = PTRACE_SYSCALL_INFO_ENTRY;
 	info->entry.nr = syscall_get_nr(child, regs);
-	syscall_get_arguments(child, regs, args);
+	syscall_get_arguments(child, regs, 0, 6, args);
 	for (i = 0; i < ARRAY_SIZE(args); i++)
 		info->entry.args[i] = args[i];
 
